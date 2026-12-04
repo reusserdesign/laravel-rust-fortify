@@ -1,0 +1,115 @@
+mod common;
+
+use laravel::testing::prelude::*;
+use laravel_fortify::events::{Failed, Lockout};
+
+#[laravel::test(app = common::create)]
+async fn the_login_page_is_served_to_guests(app: Application) -> laravel::Result<()> {
+    app.get("/login").await.assert_ok().assert_see("login page");
+
+    let user = common::user().await?;
+    app.get("/login").acting_as(&user).await.assert_redirect();
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
+async fn users_can_log_in(app: Application) -> laravel::Result<()> {
+    let user = common::user().await?;
+
+    app.post("/login")
+        .form([("email", "Taylor@Laravel.com"), ("password", common::PASSWORD)])
+        .await
+        .assert_redirect_to("/dashboard")
+        .assert_authenticated_as(&user);
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
+async fn json_logins_report_no_two_factor_challenge(app: Application) -> laravel::Result<()> {
+    common::user().await?;
+
+    app.post("/login")
+        .json(json!({ "email": "taylor@laravel.com", "password": common::PASSWORD }))
+        .await
+        .assert_ok()
+        .assert_json(json!({ "two_factor": false }));
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
+async fn wrong_passwords_are_refused(app: Application) -> laravel::Result<()> {
+    let events = laravel::event::fake();
+    common::user().await?;
+
+    app.post("/login")
+        .from("/login")
+        .form([("email", "taylor@laravel.com"), ("password", "wrong")])
+        .await
+        .assert_redirect_back_with_errors(&["email"])
+        .assert_invalid_messages(&[("email", "These credentials do not match our records.")])
+        .assert_guest();
+
+    assert_eq!(events.dispatched::<Failed>().len(), 1);
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
+async fn logins_need_a_username_and_password(app: Application) {
+    app.post("/login")
+        .json(json!({}))
+        .await
+        .assert_unprocessable()
+        .assert_invalid(&["email", "password"]);
+}
+
+#[laravel::test(app = common::create)]
+async fn repeated_failures_lock_the_username_out(app: Application) -> laravel::Result<()> {
+    let events = laravel::event::fake();
+    common::user().await?;
+
+    for _ in 0..5 {
+        app.post("/login")
+            .json(json!({ "email": "taylor@laravel.com", "password": "wrong" }))
+            .await
+            .assert_unprocessable();
+    }
+
+    app.post("/login")
+        .json(json!({ "email": "taylor@laravel.com", "password": common::PASSWORD }))
+        .await
+        .assert_too_many_requests()
+        .assert_header_present("retry-after")
+        .assert_invalid_messages(&[("email", "Too many login attempts.")]);
+
+    assert_eq!(events.dispatched::<Lockout>().len(), 1);
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
+async fn users_can_log_out(app: Application) -> laravel::Result<()> {
+    let user = common::user().await?;
+
+    app.post("/logout")
+        .acting_as(&user)
+        .await
+        .assert_redirect_to("/")
+        .assert_guest();
+
+    app.post("/logout")
+        .acting_as(&user)
+        .header("accept", "application/json")
+        .await
+        .assert_no_content();
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
+async fn guests_go_to_the_login_page(app: Application) {
+    app.get("/user/confirm-password").await.assert_redirect_to("/login");
+}

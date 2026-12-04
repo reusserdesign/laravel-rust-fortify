@@ -1,0 +1,36 @@
+[package]
+name = "laravel-fortify"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.99"
+publish = false
+description = "A frontend-agnostic authentication backend for Laravel for Rust: login, registration, password resets, email verification, password confirmation, and two-factor authentication."
+license = "MIT"
+repository = "https://github.com/reusserdesign/laravel-rust-fortify"
+readme = "README.md"
+keywords = ["laravel", "authentication", "two-factor", "totp", "fortify"]
+categories = ["web-programming", "authentication"]
+
+[lib]
+name = "laravel_fortify"
+path = "src/lib.rs"
+
+[features]
+# Views that render Inertia pages, such as `Views::inertia_pages("auth/")`.
+inertia = ["laravel-rust/inertia"]
+
+[dependencies]
+laravel-rust = { version = "0.2.0", default-features = false, features = ["database"] }
+getrandom = "0.3"
+hmac = "0.12"
+qrcode = { version = "0.14", default-features = false }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha1 = "0.10"
+sha2 = "0.10"
+subtle = "2"
+
+[dev-dependencies]
+laravel-fortify = { path = ".", features = ["inertia"] }
+laravel-rust = { version = "0.2.0", default-features = false, features = ["database-sqlite", "inertia", "minijinja"] }
+tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
