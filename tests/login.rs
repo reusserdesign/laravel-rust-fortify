@@ -113,3 +113,54 @@ async fn users_can_log_out(app: Application) -> laravel::Result<()> {
 async fn guests_go_to_the_login_page(app: Application) {
     app.get("/user/confirm-password").await.assert_redirect_to("/login");
 }
+
+fn with_a_custom_step() -> laravel_fortify::Fortify<common::User> {
+    use laravel_fortify::{Credentials, LoginStep};
+
+    common::fortify().authenticate_through(|_request| {
+        vec![
+            LoginStep::EnsureLoginIsNotThrottled,
+            LoginStep::CanonicalizeUsername,
+            LoginStep::RedirectIfTwoFactorAuthenticatable,
+            LoginStep::custom(|_request, credentials: &mut Credentials<common::User>| {
+                Box::pin(async move {
+                    if credentials.user.as_ref().is_some_and(|user| user.name == "Suspended") {
+                        laravel::validation::invalid!(email => "This account has been suspended.");
+                    }
+                    Ok(None)
+                })
+            }),
+            LoginStep::AttemptToAuthenticate,
+            LoginStep::PrepareAuthenticatedSession,
+        ]
+    })
+}
+
+fn create_with_a_custom_step() -> Application {
+    common::configure_with(with_a_custom_step).create()
+}
+
+#[laravel::test(app = create_with_a_custom_step)]
+async fn logins_go_through_the_applications_pipeline(app: Application) -> laravel::Result<()> {
+    let user = common::user().await?;
+    laravel::model::create!(common::User {
+        name: "Suspended",
+        email: "suspended@laravel.com",
+        password: common::PASSWORD,
+    })
+    .await?;
+
+    app.post("/login")
+        .form([("email", "suspended@laravel.com"), ("password", common::PASSWORD)])
+        .await
+        .assert_invalid_messages(&[("email", "This account has been suspended.")])
+        .assert_guest();
+
+    app.post("/login")
+        .form([("email", "taylor@laravel.com"), ("password", common::PASSWORD)])
+        .await
+        .assert_redirect_to("/dashboard")
+        .assert_authenticated_as(&user);
+
+    Ok(())
+}

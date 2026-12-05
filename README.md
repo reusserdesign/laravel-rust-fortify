@@ -219,7 +219,30 @@ route
 | `login_limit(..)`, `two_factor_limit(..)`, `verification_limit(..)` | Rate limits: 5, 5, and 6 a minute |
 | `keep_username_case()` | Don't lowercase usernames |
 | `authenticate_using(..)` | Check credentials yourself, as `Fortify::authenticateUsing` does |
+| `authenticate_through(..)` | Replace the login pipeline, as `Fortify::authenticateThrough` does |
 | `confirm_passwords_using(..)` | Check confirmed passwords yourself |
+
+The login pipeline's steps are `LoginStep`s: `EnsureLoginIsNotThrottled`, `CanonicalizeUsername`, `RedirectIfTwoFactorAuthenticatable`, `AttemptToAuthenticate`, `PrepareAuthenticatedSession`, and your own with `LoginStep::custom`. A custom step can read and change the `Credentials`, including the user once a step has checked the password, and returning a response ends the login:
+
+```rust
+use laravel_fortify::{Credentials, LoginStep};
+
+Fortify::new().authenticate_through(|_request| {
+    vec![
+        LoginStep::EnsureLoginIsNotThrottled,
+        LoginStep::CanonicalizeUsername,
+        LoginStep::RedirectIfTwoFactorAuthenticatable,
+        LoginStep::custom(|_request, credentials: &mut Credentials<User>| Box::pin(async move {
+            if credentials.user.as_ref().is_some_and(|user| user.suspended_at.is_some()) {
+                laravel::validation::invalid!(email => "This account has been suspended.");
+            }
+            Ok(None)
+        })),
+        LoginStep::AttemptToAuthenticate,
+        LoginStep::PrepareAuthenticatedSession,
+    ]
+})
+```
 
 The handlers are public and generic over the user, so `route!(laravel_fortify::handlers::login::<User>)` finds a route's URL.
 
@@ -278,7 +301,7 @@ Different:
 - Fortify is a builder you register as a provider, not a config file and `FortifyServiceProvider` callbacks.
 - Actions are traits with a typed, validated `Input`, not classes that call `Validator::make`. Password updates and resets need no action.
 - Views are closures, and `Views::inertia_pages` renders Inertia pages.
-- Custom responses take an `Action`, not a bound response contract. `authenticateThrough` has no equivalent.
+- Custom responses take an `Action`, not a bound response contract. Pipeline steps are `LoginStep`s, not classes.
 - A route's URL comes from its handler, not its name.
 - Two-factor secrets are encrypted with Laravel for Rust's encrypter, so they can't be shared with a PHP application's database.
 - Passkeys come from [laravel-passkeys](https://github.com/reusserdesign/laravel-rust-passkeys-server), the port of laravel/passkeys, behind the `passkeys` feature.

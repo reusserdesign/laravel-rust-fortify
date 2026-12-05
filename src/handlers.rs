@@ -15,8 +15,8 @@ use serde_json::{Map, Value, json};
 
 use crate::Fortify;
 use crate::events::{
-    Failed, Lockout, PasswordReset, PasswordUpdatedViaController, Registered, TwoFactorAuthenticationChallenged,
-    TwoFactorAuthenticationFailed, ValidTwoFactorAuthenticationCodeProvided, Verified,
+    PasswordReset, PasswordUpdatedViaController, Registered, TwoFactorAuthenticationFailed,
+    ValidTwoFactorAuthenticationCodeProvided, Verified,
 };
 use crate::fortify::Action;
 use crate::responses::{self, intended};
@@ -25,12 +25,9 @@ use crate::user::FortifyUser;
 use crate::views::View;
 
 /// The session keys of a login that waits for its two-factor challenge, as Fortify names them.
-const LOGIN_ID: &str = "login.id";
-const LOGIN_REMEMBER: &str = "login.remember";
+use crate::pipeline::{Credentials, LOGIN_ID, LOGIN_REMEMBER};
 /// The session key of when the user last confirmed their password, as Laravel names it.
 pub(crate) const PASSWORD_CONFIRMED_AT: &str = "auth.password_confirmed_at";
-
-const FAILED: &str = "These credentials do not match our records.";
 
 async fn render(view: Option<&View>, request: Request) -> laravel::Result<Response> {
     match view {
@@ -87,8 +84,8 @@ pub async fn show_login<U: FortifyUser>(fortify: Inject<Fortify<U>>, request: Re
     render(fortify.views.login.as_ref(), request).await
 }
 
-/// `POST /login`: checks the credentials, then logs the user in or sends them to the two-factor
-/// challenge, as Fortify's login pipeline does. Failed logins count against the login limit.
+/// `POST /login`: runs the login through the [login pipeline](crate::LoginStep): by default,
+/// throttling, lowercasing the username, the two-factor challenge, and logging in.
 pub async fn login<U: FortifyUser>(
     fortify: Inject<Fortify<U>>,
     auth: Auth<U>,
@@ -98,7 +95,7 @@ pub async fn login<U: FortifyUser>(
     let input = input(&request)?;
     let username = text(&input, field);
     let password = password(&request)?;
-    let (Some(mut username), Some(password)) = (username, password) else {
+    let (Some(username), Some(password)) = (username, password) else {
         let mut errors = InvalidInput::new();
         if text(&input, field).is_none() {
             errors.add(field, format!("The {} field is required.", field.replace('_', " ")));
@@ -110,74 +107,14 @@ pub async fn login<U: FortifyUser>(
     };
     let remember = boolean(&input, "remember");
 
-    // Ensure the login isn't throttled...
-    let key = format!("fortify.login|{}|{}", username.to_lowercase(), request.ip());
-    if let Some(limit) = fortify.login_limit
-        && let Err(too_many) = rate_limit::check(&key, limit).await?
-    {
-        laravel::event::dispatch(Lockout {
-            username: username.clone(),
-            ip: request.ip(),
-        })
-        .await?;
-        return lockout(&request, field, &too_many);
-    }
-
-    if fortify.lowercase_usernames {
-        username = username.to_lowercase();
-    }
-
-    // Check the credentials...
-    let user = match &fortify.authenticate_using {
-        Some(authenticate) => authenticate(&request, &username, &password).await?,
-        None => auth.validate(&username, &password).await?,
-    };
-    let Some(user) = user else {
-        laravel::event::dispatch(Failed { username }).await?;
-        if let Some(limit) = fortify.login_limit {
-            rate_limit::hit(&key, limit).await?;
-        }
-        return Err(invalid(field, FAILED));
+    let credentials = Credentials {
+        username,
+        password,
+        remember,
+        user: None,
     };
 
-    // Challenge users with two-factor authentication...
-    if fortify.has_enabled_two_factor_authentication(&user) {
-        let session = request.session()?;
-        session.put(LOGIN_ID, serde_json::to_value(user.auth_id())?);
-        session.put(LOGIN_REMEMBER, remember);
-        laravel::event::dispatch(TwoFactorAuthenticationChallenged { user }).await?;
-
-        if request.wants_json() || fortify.views.two_factor_challenge.is_none() {
-            return Ok(Json(json!({ "two_factor": true })).into_response());
-        }
-        let challenge = laravel::url::route(show_two_factor_challenge::<U>, ())?;
-        return Ok(Redirect::to(challenge).into_response());
-    }
-
-    // Log the user in...
-    auth.login(&user).remember(remember).await?;
-    rate_limit::clear(&key).await?;
-
-    fortify.login_response(&request)
-}
-
-/// Refuses a throttled login with the wait on the username field: a `429` for JSON, or a
-/// redirect back with the error.
-fn lockout(request: &Request, field: &str, too_many: &rate_limit::TooManyAttempts) -> laravel::Result<Response> {
-    let seconds = too_many.retry_after().as_secs().max(1);
-    let message = format!("Too many login attempts. Please try again in {seconds} seconds.");
-    if !request.wants_json() {
-        return Err(invalid(field, message));
-    }
-
-    let mut response = (
-        StatusCode::TOO_MANY_REQUESTS,
-        Json(json!({ "message": message, "errors": { field: [message] } })),
-    )
-        .into_response();
-    response.headers_mut().extend(too_many.headers());
-
-    Ok(response)
+    fortify.run_login(&auth, &request, credentials).await
 }
 
 /// `POST /logout`: logs the user out of the session and every remembered device.

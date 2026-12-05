@@ -20,7 +20,7 @@ use crate::routes::{self, Installers};
 use crate::totp::{Totp, TwoFactorProvider};
 use crate::user::{self, FortifyUser};
 use crate::views::Views;
-use crate::{BoxFuture, RequirePassword};
+use crate::{BoxFuture, LoginStep, RequirePassword};
 
 laravel::db::migrations!(pub(crate) fn migrations = "database/migrations");
 
@@ -29,6 +29,8 @@ pub(crate) type AuthenticateUsing<U> =
 
 pub(crate) type ConfirmPasswordsUsing<U> =
     Arc<dyn for<'a> Fn(&'a U, &'a Password) -> BoxFuture<'a, laravel::Result<bool>> + Send + Sync>;
+
+pub(crate) type AuthenticateThrough<U> = Arc<dyn Fn(&Request) -> Vec<LoginStep<U>> + Send + Sync>;
 
 /// Answers a successful action instead of Fortify's response. See [`Fortify::respond`].
 pub(crate) type Responder = Arc<dyn Fn(&Request) -> laravel::Result<Response> + Send + Sync>;
@@ -205,6 +207,7 @@ pub struct Fortify<U: FortifyUser> {
     pub(crate) authenticate_using: Option<AuthenticateUsing<U>>,
     pub(crate) confirm_passwords_using: Option<ConfirmPasswordsUsing<U>>,
     pub(crate) installers: Installers<U>,
+    pub(crate) authenticate_through: Option<AuthenticateThrough<U>>,
 }
 
 impl<U: FortifyUser> Clone for Fortify<U> {
@@ -234,6 +237,7 @@ impl<U: FortifyUser> Clone for Fortify<U> {
             authenticate_using: self.authenticate_using.clone(),
             confirm_passwords_using: self.confirm_passwords_using.clone(),
             installers: self.installers,
+            authenticate_through: self.authenticate_through.clone(),
         }
     }
 }
@@ -289,6 +293,7 @@ impl<U: FortifyUser> Fortify<U> {
             authenticate_using: None,
             confirm_passwords_using: None,
             installers: Installers::default(),
+            authenticate_through: None,
         }
     }
 
@@ -487,6 +492,36 @@ impl<U: FortifyUser> Fortify<U> {
             + 'static,
     {
         self.authenticate_using = Some(Arc::new(authenticate));
+        self
+    }
+
+    /// Run logins through `pipeline`'s steps instead of the default ones, as
+    /// `Fortify::authenticateThrough` does. Start from
+    /// [`default_login_pipeline`](Self::default_login_pipeline) to add a step:
+    ///
+    /// ```ignore
+    /// use laravel_fortify::{Credentials, LoginStep};
+    ///
+    /// Fortify::new().authenticate_through(|_request| {
+    ///     vec![
+    ///         LoginStep::EnsureLoginIsNotThrottled,
+    ///         LoginStep::CanonicalizeUsername,
+    ///         LoginStep::RedirectIfTwoFactorAuthenticatable,
+    ///         LoginStep::custom(|_request, credentials: &mut Credentials<User>| Box::pin(async move {
+    ///             // Refuse suspended accounts...
+    ///             Ok(None)
+    ///         })),
+    ///         LoginStep::AttemptToAuthenticate,
+    ///         LoginStep::PrepareAuthenticatedSession,
+    ///     ]
+    /// })
+    /// ```
+    #[must_use]
+    pub fn authenticate_through(
+        mut self,
+        pipeline: impl Fn(&Request) -> Vec<LoginStep<U>> + Send + Sync + 'static,
+    ) -> Self {
+        self.authenticate_through = Some(Arc::new(pipeline));
         self
     }
 
