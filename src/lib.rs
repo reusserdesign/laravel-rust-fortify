@@ -37,6 +37,7 @@
 //! [`EmailVerification`](laravel::auth::EmailVerification) verifies email addresses.
 
 mod actions;
+mod console;
 pub mod events;
 mod features;
 mod fortify;
@@ -52,6 +53,7 @@ mod user;
 mod views;
 
 pub use actions::{CreatesNewUsers, UpdatesUserProfileInformation};
+pub use console::Install;
 pub use features::{Feature, TwoFactorOptions};
 pub use fortify::{Action, Fortify, Redirects};
 pub use middleware::RequirePassword;

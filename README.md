@@ -13,6 +13,8 @@ laravel-fortify = { git = "https://github.com/reusserdesign/laravel-rust-fortify
 
 The `inertia` feature adds `Views::inertia_pages`. It needs `laravel-rust` 0.2 with the `database` feature and Rust 1.99.
 
+To start from Fortify's actions and configuration, run `laravel fortify:install`, as `php artisan fortify:install` does. It writes `src/actions/fortify.rs` and `src/fortify.rs`, and prints the lines to add to `src/app.rs`.
+
 ## Set up
 
 Build Fortify in a function, so `src/app.rs` can register it and mark its pages:

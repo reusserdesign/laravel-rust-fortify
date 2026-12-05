@@ -659,6 +659,7 @@ where
 impl<U: FortifyUser> ServiceProvider for Fortify<U> {
     fn register(&self, app: &mut Registrar) {
         app.instance(self.clone());
+        app.commands().add::<crate::Install>();
 
         if self.registers_migrations && self.enabled(Feature::TwoFactorAuthentication) {
             app.migrations().add(migrations());
