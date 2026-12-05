@@ -2222,6 +2222,8 @@ dependencies = [
 [[package]]
 name = "laravel-rust-passkeys"
 version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "cae0f79a413e3eef98718e645d0cdf51fd4fbafef402ce01cef0f45ca16c26d4"
 dependencies = [
  "base64 0.22.1",
  "getrandom 0.3.4",
