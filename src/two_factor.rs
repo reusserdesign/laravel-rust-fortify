@@ -168,6 +168,49 @@ impl<U: FortifyUser> Fortify<U> {
         laravel::event::dispatch(RecoveryCodesGenerated { user: user.clone() }).await
     }
 
+    /// Turns off two-factor authentication that `user` enabled but never confirmed, once they leave
+    /// the page without confirming it, as `InteractsWithTwoFactorState::ensureStateIsValid` does.
+    /// Call it from the handler of the page where users manage two-factor authentication, with
+    /// the logged-in user. It does nothing unless Fortify confirms two-factor authentication.
+    ///
+    /// # Errors
+    ///
+    /// Fails when the session is missing, or the change can't be stored.
+    pub async fn ensure_two_factor_state_is_valid(
+        &self,
+        request: &laravel::http::Request,
+        user: &U,
+    ) -> laravel::Result<()> {
+        if !self.confirms_two_factor_authentication() {
+            return Ok(());
+        }
+        let session = request.session()?;
+        let now = laravel::now().timestamp().as_second();
+
+        if !self.has_enabled_two_factor_authentication(user) {
+            session.put("two_factor_empty_at", now);
+        }
+        let confirmed = user::is_set(user, CONFIRMED_AT);
+        let just_began = user::is_set(user, SECRET)
+            && !confirmed
+            && session.has("two_factor_empty_at")
+            && session.get::<i64>("two_factor_confirming_at").is_none();
+        if just_began {
+            session.put("two_factor_confirming_at", now);
+        }
+
+        let never_finished = session.old::<serde_json::Value>("code").is_none()
+            && !confirmed
+            && session.get::<i64>("two_factor_confirming_at").unwrap_or(0) != now;
+        if never_finished {
+            self.disable_two_factor_authentication(user).await?;
+            session.put("two_factor_empty_at", now);
+            session.forget("two_factor_confirming_at");
+        }
+
+        Ok(())
+    }
+
     /// The recovery code of `user`'s that matches `code`, compared in constant time, or `None`.
     pub(crate) fn valid_recovery_code(&self, user: &U, code: &str) -> laravel::Result<Option<String>> {
         if code.is_empty() {

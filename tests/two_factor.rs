@@ -396,3 +396,57 @@ async fn challenge_attempts_are_limited_per_login_whatever_the_ip(app: Applicati
 
     Ok(())
 }
+
+fn create_with_settings_page() -> Application {
+    common::configure()
+        .with_routing(|routing, _| {
+            routing.web(|route| {
+                route.get(
+                    "/settings/two-factor",
+                    async |laravel::auth::Authenticated(user): laravel::auth::Authenticated<User>,
+                           request: laravel::http::Request|
+                           -> laravel::Result<&'static str> {
+                        common::fortify()
+                            .ensure_two_factor_state_is_valid(&request, &user)
+                            .await?;
+                        Ok("settings")
+                    },
+                );
+            });
+        })
+        .create()
+}
+
+#[laravel::test(app = create_with_settings_page)]
+async fn unconfirmed_two_factor_authentication_is_turned_off_when_the_user_leaves(
+    app: Application,
+) -> laravel::Result<()> {
+    let user = common::user().await?;
+
+    // The settings page while two-factor authentication is off...
+    let first = app.get("/settings/two-factor").acting_as(&user).await;
+    first.assert_ok().assert_session_present("two_factor_empty_at");
+
+    // The user turns it on, and the page shows the QR code to confirm...
+    common::fortify().enable_two_factor_authentication(&user, false).await?;
+    let user = common::fresh(&user).await?;
+    let second = app
+        .get("/settings/two-factor")
+        .acting_as(&user)
+        .with_cookies_from(&first)
+        .await;
+    second.assert_ok().assert_session_present("two_factor_confirming_at");
+    assert!(common::fresh(&user).await?.two_factor_secret.is_some());
+
+    // They come back later without having confirmed it...
+    app.travel(5.seconds());
+    app.get("/settings/two-factor")
+        .acting_as(&user)
+        .with_cookies_from(&second)
+        .await
+        .assert_ok()
+        .assert_session_missing("two_factor_confirming_at");
+    assert_eq!(common::fresh(&user).await?.two_factor_secret, None);
+
+    Ok(())
+}

@@ -196,6 +196,7 @@ A user with two-factor authentication logs in with their password, then goes to 
 
 The secret and recovery codes are encrypted with `APP_KEY`. `Fortify` has the methods your pages need: `has_enabled_two_factor_authentication`, `two_factor_qr_code_svg`, `two_factor_qr_code_url`, `two_factor_secret`, and `recovery_codes`. `two_factor_provider` replaces the TOTP provider, and `generate_recovery_codes_using` replaces the recovery codes.
 
+To turn off two-factor authentication that a user enabled but never confirmed, call `ensure_two_factor_state_is_valid(&request, &user)` from the handler of your two-factor settings page, as `InteractsWithTwoFactorState` does.
 ## Protecting routes with a password
 
 `require_password()` is Laravel's `password.confirm` middleware. It sends users who haven't confirmed their password for 15 minutes (`password_timeout`) to confirm it, then back:
