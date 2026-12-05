@@ -1,9 +1,8 @@
 [package]
-name = "laravel-fortify"
+name = "laravel-rust-fortify"
 version = "0.1.0"
 edition = "2024"
 rust-version = "1.99"
-publish = false
 description = "A frontend-agnostic authentication backend for Laravel for Rust: login, registration, password resets, email verification, password confirmation, and two-factor authentication."
 license = "MIT"
 repository = "https://github.com/reusserdesign/laravel-rust-fortify"
@@ -20,12 +19,18 @@ path = "src/lib.rs"
 inertia = ["laravel-rust/inertia"]
 # Passkeys, through laravel-passkeys, as `Features::passkeys()` uses laravel/passkeys.
 passkeys = ["dep:laravel-passkeys"]
+# A database driver, for building the crate on its own, as `cargo publish` and docs.rs do.
+# Applications don't need it: their own driver feature applies.
+sqlite = ["laravel-rust/database-sqlite"]
+
+[package.metadata.docs.rs]
+features = ["inertia", "passkeys", "sqlite"]
 
 [dependencies]
 laravel-rust = { version = "0.2.0", default-features = false, features = ["database"] }
 getrandom = "0.3"
 hmac = "0.12"
-laravel-passkeys = { path = "../laravel-rust-passkeys-server", optional = true }
+laravel-passkeys = { package = "laravel-rust-passkeys", version = "0.1", path = "../laravel-rust-passkeys-server", optional = true }
 qrcode = { version = "0.14", default-features = false }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
@@ -34,7 +39,7 @@ sha2 = "0.10"
 subtle = "2"
 
 [dev-dependencies]
-laravel-fortify = { path = ".", features = ["inertia", "passkeys"] }
+laravel-rust-fortify = { path = ".", features = ["inertia", "passkeys"] }
 laravel-rust = { version = "0.2.0", default-features = false, features = ["database-sqlite", "inertia", "minijinja"] }
 p256 = { version = "0.13", features = ["ecdsa"] }
 rand_core = { version = "0.6", features = ["getrandom"] }
