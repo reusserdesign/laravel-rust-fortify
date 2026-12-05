@@ -43,6 +43,8 @@ mod features;
 mod fortify;
 pub mod handlers;
 mod middleware;
+#[cfg(feature = "passkeys")]
+mod passkeys;
 mod pipeline;
 mod qr;
 mod responses;
@@ -54,7 +56,7 @@ mod views;
 
 pub use actions::{CreatesNewUsers, UpdatesUserProfileInformation};
 pub use console::Install;
-pub use features::{Feature, TwoFactorOptions};
+pub use features::{Feature, PasskeyOptions, TwoFactorOptions};
 pub use fortify::{Action, Fortify, Redirects};
 pub use middleware::RequirePassword;
 pub use pipeline::{Credentials, LoginStep};
@@ -62,6 +64,9 @@ pub use qr::qr_code_svg;
 pub use totp::{Totp, TwoFactorProvider};
 pub use user::FortifyUser;
 pub use views::{PageData, Views};
+
+#[cfg(feature = "passkeys")]
+pub use laravel_passkeys;
 
 /// A boxed future that is `Send`, as custom providers and callbacks return.
 pub type BoxFuture<'a, T> = std::pin::Pin<Box<dyn std::future::Future<Output = T> + Send + 'a>>;

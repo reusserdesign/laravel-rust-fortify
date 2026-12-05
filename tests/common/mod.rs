@@ -1,5 +1,7 @@
 #![allow(dead_code)]
 
+pub mod authenticator;
+
 use laravel::auth::{Authenticatable, Authenticate, MustVerifyEmail, RememberToken};
 use laravel::foundation::ApplicationBuilder;
 use laravel::hash::{Password, PasswordHash};
@@ -8,7 +10,9 @@ use laravel::mail::Address;
 use laravel::model::{self, create, model, update};
 use laravel::testing::prelude::*;
 use laravel::time::Timestamp;
-use laravel_fortify::{CreatesNewUsers, Fortify, TwoFactorOptions, UpdatesUserProfileInformation, Views};
+use laravel_fortify::{
+    CreatesNewUsers, Fortify, PasskeyOptions, TwoFactorOptions, UpdatesUserProfileInformation, Views,
+};
 
 laravel::db::migrations!(pub fn migrations = "tests/migrations");
 
@@ -100,6 +104,8 @@ pub fn fortify() -> Fortify<User> {
         .update_profile_information(UpdateUserProfileInformation)
         .update_passwords()
         .two_factor_authentication(TwoFactorOptions::new())
+        .passkeys(PasskeyOptions::new())
+        .passkey_endpoints(Some("/settings/passkeys/new"), Some("/settings/passkeys"))
 }
 
 pub fn views() -> Views {

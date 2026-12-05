@@ -15,7 +15,7 @@ use laravel::rate_limit::Limit;
 use laravel::routing::Router;
 
 use crate::actions::{self, CreateUser, CreatesNewUsers, UpdateProfile, UpdatesUserProfileInformation};
-use crate::features::{Feature, TwoFactorOptions};
+use crate::features::{Feature, PasskeyOptions, TwoFactorOptions};
 use crate::routes::{self, Installers};
 use crate::totp::{Totp, TwoFactorProvider};
 use crate::user::{self, FortifyUser};
@@ -208,6 +208,9 @@ pub struct Fortify<U: FortifyUser> {
     pub(crate) confirm_passwords_using: Option<ConfirmPasswordsUsing<U>>,
     pub(crate) installers: Installers<U>,
     pub(crate) authenticate_through: Option<AuthenticateThrough<U>>,
+    pub(crate) passkey_options: PasskeyOptions,
+    pub(crate) passkey_limit: Option<Limit>,
+    pub(crate) passkey_endpoints: (Option<String>, Option<String>),
 }
 
 impl<U: FortifyUser> Clone for Fortify<U> {
@@ -238,6 +241,9 @@ impl<U: FortifyUser> Clone for Fortify<U> {
             confirm_passwords_using: self.confirm_passwords_using.clone(),
             installers: self.installers,
             authenticate_through: self.authenticate_through.clone(),
+            passkey_options: self.passkey_options,
+            passkey_limit: self.passkey_limit,
+            passkey_endpoints: self.passkey_endpoints.clone(),
         }
     }
 }
@@ -294,6 +300,9 @@ impl<U: FortifyUser> Fortify<U> {
             confirm_passwords_using: None,
             installers: Installers::default(),
             authenticate_through: None,
+            passkey_options: PasskeyOptions::default(),
+            passkey_limit: Some(Limit::per_minute(10)),
+            passkey_endpoints: (None, None),
         }
     }
 
@@ -459,6 +468,23 @@ impl<U: FortifyUser> Fortify<U> {
         self
     }
 
+    /// How many requests each passkey route takes from one client, or `None` for no limit. 10 a
+    /// minute by default, as Fortify's `passkeys` limiter allows.
+    #[must_use]
+    pub fn passkey_limit(mut self, limit: Option<Limit>) -> Self {
+        self.passkey_limit = limit;
+        self
+    }
+
+    /// Serve `/.well-known/passkey-endpoints`, which tells password managers where users add
+    /// (`enroll`) and manage (`manage`) their passkeys, as Fortify's `passkeys.well_known` config
+    /// does. Served only when one is set.
+    #[must_use]
+    pub fn passkey_endpoints(mut self, enroll: Option<&str>, manage: Option<&str>) -> Self {
+        self.passkey_endpoints = (enroll.map(str::to_owned), manage.map(str::to_owned));
+        self
+    }
+
     /// How long a confirmed password stays confirmed, as Laravel's `auth.password_timeout` sets
     /// it. 15 minutes by default.
     #[must_use]
@@ -555,6 +581,20 @@ impl<U: FortifyUser> Fortify<U> {
             Feature::UpdateProfileInformation,
             Feature::UpdatePasswords,
             Feature::TwoFactorAuthentication,
+            Feature::Passkeys,
+        ]
+        .into_iter()
+        .any(|feature| self.enabled(feature))
+    }
+
+    /// Whether any feature that secures the account is on: password updates, two-factor
+    /// authentication, or passkeys.
+    #[must_use]
+    pub fn has_security_features(&self) -> bool {
+        [
+            Feature::UpdatePasswords,
+            Feature::TwoFactorAuthentication,
+            Feature::Passkeys,
         ]
         .into_iter()
         .any(|feature| self.enabled(feature))
@@ -657,9 +697,42 @@ where
 }
 
 impl<U: FortifyUser> ServiceProvider for Fortify<U> {
+    fn config(&self, config: &mut laravel::config::Config, env: &laravel::config::Env) {
+        #[cfg(feature = "passkeys")]
+        if let Some(passkeys) = self.installers.passkeys {
+            (passkeys.config)(config, env);
+        }
+        let _ = (config, env);
+    }
+
     fn register(&self, app: &mut Registrar) {
         app.instance(self.clone());
         app.commands().add::<crate::Install>();
+
+        #[cfg(feature = "passkeys")]
+        if let Some(passkeys) = self.installers.passkeys {
+            (passkeys.register)(self, app);
+        }
+        if self.enabled(Feature::Passkeys) && (self.passkey_endpoints.0.is_some() || self.passkey_endpoints.1.is_some())
+        {
+            let mut endpoints = serde_json::Map::new();
+            for (key, value) in [
+                ("enroll", &self.passkey_endpoints.0),
+                ("manage", &self.passkey_endpoints.1),
+            ] {
+                if let Some(value) = value.as_ref().filter(|value| !value.is_empty()) {
+                    endpoints.insert(key.to_owned(), serde_json::Value::String(value.clone()));
+                }
+            }
+            let path = self.path_for("passkey.well-known", "/.well-known/passkey-endpoints");
+            app.routing().routes(move |route| {
+                let endpoints = endpoints.clone();
+                route.get(&path, move || {
+                    let endpoints = endpoints.clone();
+                    async move { laravel::http::Json(serde_json::Value::Object(endpoints)) }
+                });
+            });
+        }
 
         if self.registers_migrations && self.enabled(Feature::TwoFactorAuthentication) {
             app.migrations().add(migrations());
@@ -672,6 +745,12 @@ impl<U: FortifyUser> ServiceProvider for Fortify<U> {
     }
 
     async fn boot(&self, _app: &Container) -> laravel::Result<()> {
+        #[cfg(feature = "passkeys")]
+        if self.enabled(Feature::Passkeys) {
+            laravel::config()
+                .section::<laravel_passkeys::PasskeysConfig>()
+                .relying_party()?;
+        }
         let problems = self.problems();
         if problems.is_empty() {
             return Ok(());

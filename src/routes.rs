@@ -21,6 +21,8 @@ type Install = for<'a> fn(&'a mut Router, &str) -> &'a mut Route;
 pub(crate) struct Installers<U: FortifyUser> {
     pub(crate) send_reset_link: Option<Install>,
     pub(crate) verification: Option<Verification<U>>,
+    #[cfg(feature = "passkeys")]
+    pub(crate) passkeys: Option<crate::passkeys::Installer<U>>,
 }
 
 impl<U: FortifyUser> Clone for Installers<U> {
@@ -36,6 +38,8 @@ impl<U: FortifyUser> Default for Installers<U> {
         Self {
             send_reset_link: None,
             verification: None,
+            #[cfg(feature = "passkeys")]
+            passkeys: None,
         }
     }
 }
@@ -302,5 +306,11 @@ fn routes<U: FortifyUser>(fortify: &Fortify<U>, route: &mut Router) {
             &path("two-factor.recovery-codes", "/user/two-factor-recovery-codes"),
             handlers::regenerate_recovery_codes::<U>,
         ));
+    }
+
+    // Passkeys...
+    #[cfg(feature = "passkeys")]
+    if let Some(passkeys) = fortify.installers.passkeys {
+        (passkeys.routes)(fortify, route);
     }
 }

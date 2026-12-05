@@ -19,6 +19,8 @@ pub enum Feature {
     UpdatePasswords,
     /// The routes that manage two-factor authentication, and the two-factor challenge at login.
     TwoFactorAuthentication,
+    /// The routes that log in with passkeys, confirm passwords with them, and manage them.
+    Passkeys,
 }
 
 impl Feature {
@@ -32,6 +34,7 @@ impl Feature {
             Self::UpdateProfileInformation => "update-profile-information",
             Self::UpdatePasswords => "update-passwords",
             Self::TwoFactorAuthentication => "two-factor-authentication",
+            Self::Passkeys => "passkeys",
         }
     }
 }
@@ -90,6 +93,35 @@ impl TwoFactorOptions {
     #[must_use]
     pub const fn secret_length(mut self, secret_length: usize) -> Self {
         self.secret_length = secret_length;
+        self
+    }
+}
+
+/// How passkeys work, for [`Fortify::passkeys`](crate::Fortify::passkeys).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PasskeyOptions {
+    /// Users confirm their password before they add or delete passkeys. On by default, as in new
+    /// Fortify applications.
+    pub confirm_password: bool,
+}
+
+impl Default for PasskeyOptions {
+    fn default() -> Self {
+        Self { confirm_password: true }
+    }
+}
+
+impl PasskeyOptions {
+    /// The default options: confirm the password before managing passkeys.
+    #[must_use]
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Whether users confirm their password before they add or delete passkeys.
+    #[must_use]
+    pub const fn confirm_password(mut self, confirm_password: bool) -> Self {
+        self.confirm_password = confirm_password;
         self
     }
 }

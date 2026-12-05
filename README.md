@@ -8,10 +8,10 @@ It builds on the framework's own authentication: the session guard logs users in
 
 ```toml
 [dependencies]
-laravel-fortify = { git = "https://github.com/reusserdesign/laravel-rust-fortify", tag = "v0.1.0", features = ["inertia"] }
+laravel-fortify = { git = "https://github.com/reusserdesign/laravel-rust-fortify", tag = "v0.1.0", features = ["inertia", "passkeys"] }
 ```
 
-The `inertia` feature adds `Views::inertia_pages`. It needs `laravel-rust` 0.2 with the `database` feature and Rust 1.99.
+The `inertia` feature adds `Views::inertia_pages`, and `passkeys` adds passkeys through [laravel-passkeys](https://github.com/reusserdesign/laravel-rust-passkeys-server). It needs `laravel-rust` 0.2 with the `database` feature and Rust 1.99.
 
 To start from Fortify's actions and configuration, run `laravel fortify:install`, as `php artisan fortify:install` does. It writes `src/actions/fortify.rs` and `src/fortify.rs`, and prints the lines to add to `src/app.rs`.
 
@@ -63,6 +63,7 @@ Login, logout, and password confirmation are always on. Each other feature is a 
 | `update_profile_information(action)` | `PUT /user/profile-information` |
 | `update_passwords()` | `PUT /user/password` |
 | `two_factor_authentication(options)` | `GET`, `POST /two-factor-challenge`, and the `/user/two-factor-*` routes |
+| `passkeys(options)` | `/passkeys/login`, `/passkeys/confirm`, `/user/passkeys`, and their `options` routes |
 
 `reset_passwords` and `email_verification` send mail to `mail::to(&user)`, so they need `impl From<&User> for Address`. `email_verification` also needs `User` to derive `MustVerifyEmail`. A feature that `User` can't support doesn't compile.
 
@@ -199,6 +200,15 @@ A user with two-factor authentication logs in with their password, then goes to 
 The secret and recovery codes are encrypted with `APP_KEY`. `Fortify` has the methods your pages need: `has_enabled_two_factor_authentication`, `two_factor_qr_code_svg`, `two_factor_qr_code_url`, `two_factor_secret`, and `recovery_codes`. `two_factor_provider` replaces the TOTP provider, and `generate_recovery_codes_using` replaces the recovery codes.
 
 To turn off two-factor authentication that a user enabled but never confirmed, call `ensure_two_factor_state_is_valid(&request, &user)` from the handler of your two-factor settings page, as `InteractsWithTwoFactorState` does.
+
+## Passkeys
+
+With the `passkeys` feature, `passkeys(PasskeyOptions::new())` serves the routes the [`@laravel/passkeys`](https://github.com/laravel/passkeys) client calls: logging in with a passkey, confirming the password with one, and adding and deleting them. `User` must be keyed by an `i64`. Adding and deleting passkeys needs a confirmed password, unless `confirm_password(false)` is set.
+
+The routes follow Fortify's paths and prefix, take 10 requests a minute (`passkey_limit`), and send users to the login redirect. `PASSKEYS_RELYING_PARTY_ID`, `PASSKEYS_ALLOWED_ORIGINS`, `PASSKEYS_USER_HANDLE_SECRET`, and `PASSKEYS_TIMEOUT` configure the relying party, defaulting to `APP_URL` and `APP_KEY`. A passkey that confirms the password also satisfies `require_password()`.
+
+`passkey_endpoints(Some("/settings/passkeys/new"), Some("/settings/passkeys"))` serves `/.well-known/passkey-endpoints`, so password managers can link users to their passkey pages. `laravel_fortify::laravel_passkeys` re-exports the package, for the `Passkey` model and its events.
+
 ## Protecting routes with a password
 
 `require_password()` is Laravel's `password.confirm` middleware. It sends users who haven't confirmed their password for 15 minutes (`password_timeout`) to confirm it, then back:
@@ -293,8 +303,9 @@ cargo test --all-features
 The same:
 
 - The routes, their paths, the `paths` overrides, `prefix`, `domain`, and the `views` switch.
-- The features and options, including two-factor confirmation and password confirmation.
-- The login pipeline: throttling, lowercased usernames, the two-factor challenge, and session regeneration.
+- The features and options, including two-factor confirmation, password confirmation, and passkeys with the well-known endpoints.
+- The login pipeline and its steps, replaceable with `authenticate_through`.
+- `fortify:install`, writing the actions and configuration to start from.
 - JSON and redirect responses, the flashed statuses, the error bags, the session keys (`login.id`, `auth.password_confirmed_at`), and the events.
 - TOTP codes and `otpauth://` URLs that authenticator apps accept, an SVG QR code, and 8 recovery codes.
 
