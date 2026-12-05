@@ -320,3 +320,36 @@ async fn the_password_confirmation_redirects_back_to_the_page_asked_for(app: App
 
     Ok(())
 }
+
+#[laravel::test(app = common::create)]
+async fn changing_the_password_invalidates_reset_links(app: Application) -> laravel::Result<()> {
+    let mail = mail::fake();
+    let user = common::user().await?;
+
+    app.post("/forgot-password")
+        .form([("email", "taylor@laravel.com")])
+        .await;
+    let token = mail.queued::<ResetPasswordEmail>()[0].mailable().token.clone();
+
+    app.put("/user/password")
+        .acting_as(&user)
+        .form([
+            ("current_password", common::PASSWORD),
+            ("password", "new-password"),
+            ("password_confirmation", "new-password"),
+        ])
+        .await
+        .assert_session_has("status", "password-updated");
+
+    app.post("/reset-password")
+        .json(json!({
+            "token": token,
+            "email": "taylor@laravel.com",
+            "password": "another-password",
+            "password_confirmation": "another-password",
+        }))
+        .await
+        .assert_invalid(&["email"]);
+
+    Ok(())
+}

@@ -280,7 +280,9 @@ Different:
 - Custom responses take an `Action`, not a bound response contract. `authenticateThrough` has no equivalent.
 - A route's URL comes from its handler, not its name.
 - Two-factor secrets are encrypted with Laravel for Rust's encrypter, so they can't be shared with a PHP application's database.
-- There's no `fortify:install` command, and no passkeys.
+- Passkeys come from [laravel-passkeys](https://github.com/reusserdesign/laravel-rust-passkeys-server), the port of laravel/passkeys, behind the `passkeys` feature.
+- `fortify:install` writes Rust files, and the profile action it writes can't send a verification email itself: users ask for a link at `/email/verification-notification`.
+- Changing the password deletes a pending reset token, as Fortify does, through the framework's cache key for it.
 
 ## License
 

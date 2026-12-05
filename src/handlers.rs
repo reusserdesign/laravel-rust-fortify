@@ -456,6 +456,11 @@ pub async fn update_password<U: FortifyUser>(
 ) -> laravel::Result<Response> {
     let form: UpdatePasswordForm = request.validate().await?;
     auth.update_password(&form.password).await?;
+    // A reset link sent before the change no longer resets the password, as Fortify deletes the
+    // broker's token. The key is the one `Passwords` keeps the token under...
+    let id = serde_json::to_value(user.auth_id())?;
+    let id = id.as_str().map_or_else(|| id.to_string(), str::to_owned);
+    laravel::cache::forget(&format!("password_reset:web:{id}")).await?;
     laravel::event::dispatch(PasswordUpdatedViaController { user }).await?;
 
     fortify.status_response(
