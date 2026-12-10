@@ -8,7 +8,7 @@ It builds on the framework's own authentication: the session guard logs users in
 
 ```toml
 [dependencies]
-laravel-rust-fortify = { version = "0.1", features = ["inertia", "passkeys"] }
+laravel-rust-fortify = { version = "0.2", features = ["inertia", "passkeys"] }
 ```
 
 The crate imports as `laravel_fortify`. The `inertia` feature adds `Views::inertia_pages`, and `passkeys` adds passkeys through [laravel-passkeys](https://github.com/reusserdesign/laravel-rust-passkeys-server). It needs `laravel-rust` 0.2 with the `database` feature and Rust 1.99.
