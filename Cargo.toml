@@ -27,10 +27,12 @@ sqlite = ["laravel-rust/database-sqlite"]
 features = ["inertia", "passkeys", "sqlite"]
 
 [dependencies]
-laravel-rust = { version = "0.2.0", default-features = false, features = ["database"] }
+laravel-rust = { version = "0.3.0", default-features = false, features = ["database"] }
 getrandom = "0.3"
 hmac = "0.12"
-laravel-passkeys = { package = "laravel-rust-passkeys", version = "0.1", optional = true }
+# Passkeys 0.3 is tagged on GitHub before it is on crates.io: Cargo builds the tag until then,
+# and `cargo publish` uses the crates.io version.
+laravel-passkeys = { package = "laravel-rust-passkeys", version = "0.3", git = "https://github.com/reusserdesign/laravel-rust-passkeys-server", tag = "v0.3.0", optional = true }
 qrcode = { version = "0.14", default-features = false }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
@@ -40,7 +42,7 @@ subtle = "2"
 
 [dev-dependencies]
 laravel-rust-fortify = { path = ".", features = ["inertia", "passkeys"] }
-laravel-rust = { version = "0.2.0", default-features = false, features = ["database-sqlite", "inertia", "minijinja"] }
+laravel-rust = { version = "0.3.0", default-features = false, features = ["database-sqlite", "inertia", "minijinja"] }
 p256 = { version = "0.13", features = ["ecdsa"] }
 rand_core = { version = "0.6", features = ["getrandom"] }
 tokio = { version = "1", features = ["macros", "rt-multi-thread"] }

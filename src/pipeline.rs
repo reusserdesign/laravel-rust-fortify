@@ -250,7 +250,12 @@ fn lockout(request: &Request, field: &str, too_many: &rate_limit::TooManyAttempt
         Json(json!({ "message": message, "errors": { field: [message] } })),
     )
         .into_response();
-    response.headers_mut().extend(too_many.headers());
+    let headers = response.headers_mut();
+    headers.insert(laravel::http::header::RETRY_AFTER, seconds.into());
+    headers.insert("x-ratelimit-limit", too_many.limit().into());
+    headers.insert("x-ratelimit-remaining", 0.into());
+    let reset = u64::try_from(laravel::now().timestamp().as_second()).unwrap_or_default();
+    headers.insert("x-ratelimit-reset", reset.saturating_add(seconds).into());
 
     Ok(response)
 }
