@@ -11,7 +11,7 @@ It builds on the framework's own authentication: the session guard logs users in
 laravel-rust-fortify = { version = "0.3", features = ["inertia", "passkeys"] }
 ```
 
-The crate imports as `laravel_fortify`. The `inertia` feature adds `Views::inertia_pages`, and `passkeys` adds passkeys through [laravel-passkeys](https://github.com/reusserdesign/laravel-rust-passkeys-server). It needs `laravel-rust` 0.3 with the `database` feature and Rust 1.99.
+The crate imports as `laravel_fortify`. The `inertia` feature adds `Views::inertia_pages`, and `passkeys` adds passkeys through [laravel-passkeys](https://github.com/reusserdesign/laravel-rust-passkeys-server). It needs `laravel-rust` 0.4 with the `database` feature and Rust 1.99.
 
 To start from Fortify's actions and configuration, run `laravel fortify:install`, as `php artisan fortify:install` does. It writes `src/actions/fortify.rs` and `src/fortify.rs`, and prints the lines to add to `src/app.rs`.
 
@@ -203,7 +203,7 @@ To turn off two-factor authentication that a user enabled but never confirmed, c
 
 ## Passkeys
 
-With the `passkeys` feature, `passkeys(PasskeyOptions::new())` serves the routes the [`@laravel/passkeys`](https://github.com/laravel/passkeys) client calls: logging in with a passkey, confirming the password with one, and adding and deleting them. `User` must be keyed by an `i64`. Adding and deleting passkeys needs a confirmed password, unless `confirm_password(false)` is set.
+With the `passkeys` feature, `passkeys(PasskeyOptions::new())` serves the routes the [`@laravel/passkeys`](https://github.com/laravel/passkeys) client calls: logging in with a passkey, confirming the password with one, and adding and deleting them. `User` may be keyed by an integer, a UUID, or a ULID, as laravel-passkeys keeps `user_id` as text for users keyed by text. Adding and deleting passkeys needs a confirmed password, unless `confirm_password(false)` is set.
 
 The routes follow Fortify's paths and prefix, take 10 requests a minute (`passkey_limit`), and send users to the login redirect. `PASSKEYS_RELYING_PARTY_ID`, `PASSKEYS_ALLOWED_ORIGINS`, `PASSKEYS_USER_HANDLE_SECRET`, and `PASSKEYS_TIMEOUT` configure the relying party, defaulting to `APP_URL` and `APP_KEY`. A passkey that confirms the password also satisfies `require_password()`.
 
