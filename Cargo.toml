@@ -1,6 +1,6 @@
 [package]
 name = "laravel-rust-fortify"
-version = "0.4.0"
+version = "0.5.0"
 edition = "2024"
 rust-version = "1.99"
 description = "A frontend-agnostic authentication backend for Laravel for Rust: login, registration, password resets, email verification, password confirmation, and two-factor authentication."
