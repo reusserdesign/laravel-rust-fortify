@@ -91,6 +91,34 @@ async fn repeated_failures_lock_the_username_out(app: Application) -> laravel::R
 }
 
 #[laravel::test(app = common::create)]
+async fn lockouts_cover_an_ipv6_network(app: Application) -> laravel::Result<()> {
+    common::user().await?;
+    let ip = |address: &str| address.parse::<std::net::IpAddr>().unwrap();
+
+    // Each attempt comes from a different address in one /64, as a client rotating addresses would.
+    for host in 1..=5 {
+        app.post("/login")
+            .with_ip(ip(&format!("2001:db8:1:2::{host}")))
+            .json(json!({ "email": "taylor@laravel.com", "password": "wrong" }))
+            .await
+            .assert_unprocessable();
+    }
+
+    app.post("/login")
+        .with_ip(ip("2001:db8:1:2::99"))
+        .json(json!({ "email": "taylor@laravel.com", "password": common::PASSWORD }))
+        .await
+        .assert_too_many_requests();
+    app.post("/login")
+        .with_ip(ip("2001:db8:1:3::1"))
+        .json(json!({ "email": "taylor@laravel.com", "password": common::PASSWORD }))
+        .await
+        .assert_ok();
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
 async fn users_can_log_out(app: Application) -> laravel::Result<()> {
     let user = common::user().await?;
 

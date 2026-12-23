@@ -225,9 +225,13 @@ impl<U: FortifyUser> Fortify<U> {
     }
 }
 
-/// The key that counts a username's failed logins from one IP address.
+/// The key that counts a username's failed logins from one IPv4 address or IPv6 `/64` network.
 fn throttle_key<U>(request: &Request, credentials: &Credentials<U>) -> String {
-    format!("fortify.login|{}|{}", credentials.username.to_lowercase(), request.ip())
+    format!(
+        "fortify.login|{}|{}",
+        credentials.username.to_lowercase(),
+        request.ip_network()
+    )
 }
 
 pub(crate) fn invalid(field: impl Into<String>, message: impl Into<String>) -> laravel::Error {
